@@ -1,6 +1,6 @@
-# p2p
+# p2p-game
 
-Host-authoritative peer-to-peer sessions over WebRTC (Trystero), with no backend.
+Host-authoritative peer-to-peer sessions over WebRTC ([Trystero](https://github.com/dmotz/trystero)), with no backend. Extracted from [Masquerader](https://github.com/micoli/masquerader).
 
 - One peer, the host, runs the game and sends each guest a snapshot; guests send inputs and actions.
 - Host migration: the host replicates the whole game to a successor, who takes over when the host stays unreachable.
@@ -8,12 +8,26 @@ Host-authoritative peer-to-peer sessions over WebRTC (Trystero), with no backend
 - Adaptive send rate: the host lowers the update rate of each guest whose link is slow (30, 20, 15 or 10 Hz).
 - Network overlay (React): hops and throughput of each connection, switched on by a preference stored on the device.
 
+## Install
+
+```bash
+npm install github:micoli/p2p-game
+```
+
+The package builds itself on install (`prepare`). It targets bundlers such as Vite: the emitted modules use extensionless relative imports. React is a peer dependency, used by the overlay only.
+
 ## Plugging a game in
 
-Describe what travels with a `Protocol` (arrival, snapshot, input, action, save), implement `HostGame` on the authoritative state, and give a `HostGameFactory` to `PeerSession`. `src/net` does it for Masquerader.
+Describe what travels with a `Protocol` (arrival, snapshot, input, action, save), implement `HostGame` on the authoritative state, and give a `HostGameFactory` to `PeerSession`. Masquerader does it in `src/net`.
 
-The module must not import anything outside `lib/p2p`; `independence.test.ts` checks it.
+## Testing a game built on it
 
-## Packaging
+Two seams are exported so tests can run on fake timers and without gzip streams: `@micoli/p2p-game/ticker` (the host tick, a Web Worker timer) and `@micoli/p2p-game/replicaPacking`. Mock them with `vi.mock`, and make Vitest process the package with `test.server.deps.inline: ['@micoli/p2p-game']` so the mocks reach its internal imports.
 
-`package.json` makes the folder a package (`@masquerader/p2p`, private for now). It ships TypeScript sources through `index.ts`, so the consumer's bundler (Vite) compiles them; React is a peer dependency for the overlay and `trystero` a dependency. Keep its versions in step with the root `package.json`.
+## Development
+
+```bash
+npm ci
+npm test
+npm run build
+```

@@ -1,29 +1,52 @@
 {
-  "name": "@masquerader/p2p",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@micoli/p2p-game",
+  "version": "0.1.0",
   "description": "Host-authoritative peer-to-peer game sessions over WebRTC, with host migration, saved game and adaptive send rate",
   "license": "MIT",
   "type": "module",
-  "main": "./index.ts",
-  "types": "./index.ts",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/micoli/p2p-game.git"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./ticker": {
+      "types": "./dist/ticker.d.ts",
+      "default": "./dist/ticker.js"
+    },
+    "./replicaPacking": {
+      "types": "./dist/replicaPacking.d.ts",
+      "default": "./dist/replicaPacking.js"
+    }
   },
   "sideEffects": [
     "**/*.css"
   ],
   "files": [
-    "**/*.ts",
-    "**/*.tsx",
-    "**/*.css",
-    "!**/*.test.ts",
-    "!**/*.stories.tsx"
+    "dist"
   ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/copyCss.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepare": "npm run build"
+  },
   "dependencies": {
     "trystero": "^0.27.0"
   },
   "peerDependencies": {
     "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "react": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
