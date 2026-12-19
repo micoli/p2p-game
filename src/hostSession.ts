@@ -12,6 +12,7 @@ const VOICE_EVERY_TICKS = 3
 const REPLICA_EVERY_TICKS = 300
 const REPLICA_GAP_TICKS = 6
 const PING_EVERY_MS = 2000
+const REANNOUNCE_MS = 2500
 
 // Another host announcing itself with its epoch.
 export type HostMessage = { type: 'host'; epoch: number; playerId?: string }
@@ -95,10 +96,24 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
         if (message.type === 'action') this.actAs(id, message.action)
       },
     })
+    const reannounce = 'replica' in start ? this.reannounceWhileAbsent() : undefined
     if ('replica' in start) transport.send(this.announcement())
     void transport.selfId().then((peerId) => (this.selfPeer = peerId))
     const measure = events.measure ?? ((run: () => void) => run())
-    this.stopTicker = startTicker(TICK_MS, () => measure(() => this.tick()))
+    const stopTicker = startTicker(TICK_MS, () => measure(() => this.tick()))
+    this.stopTicker = () => {
+      stopTicker()
+      clearInterval(reannounce)
+    }
+  }
+
+  // A guest that kept its connection to a dead host never sees this host join, so the announcement is repeated until every known player is back.
+  private reannounceWhileAbsent() {
+    return setInterval(() => {
+      const seated = new Set(this.guests.values())
+      const absent = [...this.seats.values()].some((seat) => seat.id !== this.selfId && this.game.has(seat.id) && !seated.has(seat.id))
+      if (absent) this.transport.send(this.announcement())
+    }, REANNOUNCE_MS)
   }
 
   get controls(): unknown {
