@@ -1,4 +1,4 @@
-import { joinRoom } from 'trystero'
+import { joinRoom } from '@trystero-p2p/mqtt'
 import type { LinkStats, Message, Protocol, Transport } from './protocol'
 
 const carried = async (connection: RTCPeerConnection | null): Promise<Pick<LinkStats, 'bytesSent' | 'bytesReceived'>> => {
