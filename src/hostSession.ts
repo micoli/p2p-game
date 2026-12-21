@@ -6,11 +6,11 @@ import type { PlayerLink, Session, SessionState } from './session'
 import { startTicker } from './ticker'
 
 const HOST_ID = 'host'
-const TICK_MS = 1000 / 30
+const DEFAULT_TICK_HZ = 30
 const MAX_STEP_SECONDS = 0.1
-const VOICE_EVERY_TICKS = 3
-const REPLICA_EVERY_TICKS = 300
-const REPLICA_GAP_TICKS = 6
+const VOICE_EVERY_SECONDS = 0.1
+const REPLICA_EVERY_SECONDS = 10
+const REPLICA_GAP_SECONDS = 0.2
 const PING_EVERY_MS = 2000
 const REANNOUNCE_MS = 2500
 
@@ -26,6 +26,8 @@ export interface HostEvents<P extends Protocol> {
   persist?: (replica: Replica<P>, selfId: string) => void
   // Wraps each tick, to time it.
   measure?: (run: () => void) => void
+  // How many times per second the host steps the game and publishes; 30 by default.
+  tickHz?: number
 }
 
 interface Pipe {
@@ -58,6 +60,10 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
   private persisted = -1
   private persistedAt = 0
   private ticks = 0
+  private readonly tickMs: number
+  private readonly voiceEveryTicks: number
+  private readonly replicaEveryTicks: number
+  private readonly replicaGapTicks: number
   private last = performance.now()
   private joined = 0
 
@@ -83,6 +89,12 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
       this.game.add(HOST_ID, start.name, start)
       this.seats.set(start.token, { id: HOST_ID, name: start.name })
     }
+    const tickHz = events.tickHz ?? DEFAULT_TICK_HZ
+    if (!(tickHz > 0)) throw new RangeError(`tickHz must be positive, got ${tickHz}`)
+    this.tickMs = 1000 / tickHz
+    this.voiceEveryTicks = Math.max(1, Math.round(VOICE_EVERY_SECONDS * tickHz))
+    this.replicaEveryTicks = Math.round(REPLICA_EVERY_SECONDS * tickHz)
+    this.replicaGapTicks = Math.max(1, Math.round(REPLICA_GAP_SECONDS * tickHz))
     this.game.claimHost(this.selfId)
     transport.listen({
       peerJoin: (peerId) => transport.send(this.announcement(), peerId),
@@ -100,7 +112,7 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
     if ('replica' in start) transport.send(this.announcement())
     void transport.selfId().then((peerId) => (this.selfPeer = peerId))
     const measure = events.measure ?? ((run: () => void) => run())
-    const stopTicker = startTicker(TICK_MS, () => measure(() => this.tick()))
+    const stopTicker = startTicker(this.tickMs, () => measure(() => this.tick()))
     this.stopTicker = () => {
       stopTicker()
       clearInterval(reannounce)
@@ -264,7 +276,7 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
     this.replicate()
     this.persist()
     this.guests.forEach((id, peerId) => this.publish(id, peerId))
-    if (this.ticks % VOICE_EVERY_TICKS === 0) this.routeVoices()
+    if (this.ticks % this.voiceEveryTicks === 0) this.routeVoices()
     const snapshot = this.game.snapshotFor(this.selfId)
     this.listeners.forEach((listener) => listener({ snapshot, error: null }))
   }
@@ -277,8 +289,8 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
     this.successorPeer = peer
     if (!peer || this.replicaInFlight) return
     const age = this.ticks - this.replicatedAt
-    const eventful = this.game.revision !== this.replicated && age >= REPLICA_GAP_TICKS
-    if (!changed && !eventful && age < REPLICA_EVERY_TICKS) return
+    const eventful = this.game.revision !== this.replicated && age >= this.replicaGapTicks
+    if (!changed && !eventful && age < this.replicaEveryTicks) return
     this.replicated = this.game.revision
     this.replicatedAt = this.ticks
     this.replicaInFlight = true
@@ -300,8 +312,8 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
     const { persist } = this.events
     if (!persist) return
     const age = this.ticks - this.persistedAt
-    const eventful = this.game.revision !== this.persisted && age >= REPLICA_GAP_TICKS
-    if (!eventful && age < REPLICA_EVERY_TICKS) return
+    const eventful = this.game.revision !== this.persisted && age >= this.replicaGapTicks
+    if (!eventful && age < this.replicaEveryTicks) return
     this.persisted = this.game.revision
     this.persistedAt = this.ticks
     persist(this.replica(), this.selfId)
