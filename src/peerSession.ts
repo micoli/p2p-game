@@ -11,6 +11,8 @@ export interface PeerOptions<P extends Protocol, G extends HostGame<P>> {
   persist?: Persist<P>
   // Wraps each tick of the host, to time it.
   measure?: (run: () => void) => void
+  // Tick rate of the host, whichever peer ends up hosting.
+  tickHz?: number
 }
 
 // A player's session for the whole game, switching between host and guest as the host migrates.
@@ -100,6 +102,7 @@ export class PeerSession<P extends Protocol, G extends HostGame<P>> implements S
         demoted: (message, from) => this.demote(message, from),
         persist: this.options.persist,
         measure: this.options.measure,
+        tickHz: this.options.tickHz,
       },
       this.options.factory,
     )
