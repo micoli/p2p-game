@@ -88,6 +88,12 @@ export class PeerSession<P extends Protocol, G extends HostGame<P>> implements S
     return this.current.sendRates?.() ?? []
   }
 
+  // For the host now, and for the one this peer becomes after a migration.
+  setTickHz(tickHz: number): void {
+    this.options.tickHz = tickHz
+    if (this.current instanceof HostSession) this.current.setTickHz(tickHz)
+  }
+
   leave() {
     this.unsubscribe()
     this.current.leave()

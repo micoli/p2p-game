@@ -44,7 +44,8 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
   // Seats stay on the host and its successor: knowing a token is enough to take a player's place.
   private readonly seats = new Map<string, Seat>()
   private readonly listeners = new Set<(state: SessionState<P['snapshot']>) => void>()
-  private readonly stopTicker: () => void
+  private stopTicking: () => void = () => {}
+  private stopReannouncing: () => void = () => {}
   private readonly sent = new Map<string, string>()
   private readonly pipes = new Map<string, Pipe>()
   private readonly voiceListeners = new Set<(route: VoiceRoute) => void>()
@@ -60,10 +61,10 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
   private persisted = -1
   private persistedAt = 0
   private ticks = 0
-  private readonly tickMs: number
-  private readonly voiceEveryTicks: number
-  private readonly replicaEveryTicks: number
-  private readonly replicaGapTicks: number
+  private voiceEveryTicks = 1
+  private replicaEveryTicks = 1
+  private replicaGapTicks = 1
+  private readonly timeTick: (run: () => void) => void
   private last = performance.now()
   private joined = 0
 
@@ -89,12 +90,6 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
       this.game.add(HOST_ID, start.name, start)
       this.seats.set(start.token, { id: HOST_ID, name: start.name })
     }
-    const tickHz = events.tickHz ?? DEFAULT_TICK_HZ
-    if (!(tickHz > 0)) throw new RangeError(`tickHz must be positive, got ${tickHz}`)
-    this.tickMs = 1000 / tickHz
-    this.voiceEveryTicks = Math.max(1, Math.round(VOICE_EVERY_SECONDS * tickHz))
-    this.replicaEveryTicks = Math.round(REPLICA_EVERY_SECONDS * tickHz)
-    this.replicaGapTicks = Math.max(1, Math.round(REPLICA_GAP_SECONDS * tickHz))
     this.game.claimHost(this.selfId)
     transport.listen({
       peerJoin: (peerId) => transport.send(this.announcement(), peerId),
@@ -108,24 +103,32 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
         if (message.type === 'action') this.actAs(id, message.action)
       },
     })
-    const reannounce = 'replica' in start ? this.reannounceWhileAbsent() : undefined
+    if ('replica' in start) this.stopReannouncing = this.reannounceWhileAbsent()
     if ('replica' in start) transport.send(this.announcement())
     void transport.selfId().then((peerId) => (this.selfPeer = peerId))
-    const measure = events.measure ?? ((run: () => void) => run())
-    const stopTicker = startTicker(this.tickMs, () => measure(() => this.tick()))
-    this.stopTicker = () => {
-      stopTicker()
-      clearInterval(reannounce)
-    }
+    this.timeTick = events.measure ?? ((run: () => void) => run())
+    this.setTickHz(events.tickHz ?? DEFAULT_TICK_HZ)
+  }
+
+  // Takes effect at once, game running or not.
+  setTickHz(tickHz: number): void {
+    if (!(tickHz > 0)) throw new RangeError(`tickHz must be positive, got ${tickHz}`)
+    this.voiceEveryTicks = Math.max(1, Math.round(VOICE_EVERY_SECONDS * tickHz))
+    this.replicaEveryTicks = Math.round(REPLICA_EVERY_SECONDS * tickHz)
+    this.replicaGapTicks = Math.max(1, Math.round(REPLICA_GAP_SECONDS * tickHz))
+    this.stopTicking()
+    this.last = performance.now()
+    this.stopTicking = startTicker(1000 / tickHz, () => this.timeTick(() => this.tick()))
   }
 
   // A guest that kept its connection to a dead host never sees this host join, so the announcement is repeated until every known player is back.
   private reannounceWhileAbsent() {
-    return setInterval(() => {
+    const timer = setInterval(() => {
       const seated = new Set(this.guests.values())
       const absent = [...this.seats.values()].some((seat) => seat.id !== this.selfId && this.game.has(seat.id) && !seated.has(seat.id))
       if (absent) this.transport.send(this.announcement())
     }, REANNOUNCE_MS)
+    return () => clearInterval(timer)
   }
 
   get controls(): unknown {
@@ -160,8 +163,13 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
     })
   }
 
+  private stop(): void {
+    this.stopTicking()
+    this.stopReannouncing()
+  }
+
   leave() {
-    this.stopTicker()
+    this.stop()
     return this.transport.leave()
   }
 
@@ -184,7 +192,7 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
 
   private yieldTo(message: HostMessage, from: string): void {
     if (message.epoch <= this.epoch) return
-    this.stopTicker()
+    this.stop()
     this.events.demoted?.(message, from)
   }
 
