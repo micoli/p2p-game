@@ -18,6 +18,7 @@ export interface HostGame<P extends Protocol> {
   claimHost(id: string): void
   setInput(id: string, input: P['input']): void
   act(id: string, action: P['action']): void
+  // Also asked for the id of a host without a place, which was never added.
   snapshotFor(id: string): P['snapshot']
   // The player who takes over if the host disappears, null when takeover is off.
   successor(): string | null

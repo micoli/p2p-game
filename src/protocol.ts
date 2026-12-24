@@ -13,6 +13,8 @@ export interface VoiceRoute {
 export interface Arrival {
   name: string
   token: string
+  // A device that hosts the game without playing it: it takes no place, even when it comes back as a guest.
+  seatless?: boolean
 }
 
 // What a game plugs into the module: the shapes of what travels between host and guests.
@@ -29,6 +31,8 @@ export interface Protocol {
 export interface Seat {
   id: string
   name: string
+  // Kept for a host without a place, which the game does not know.
+  seatless?: true
 }
 
 // Everything the successor needs to take over as host.

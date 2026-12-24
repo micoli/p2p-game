@@ -87,8 +87,8 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
       this.game = factory.create()
       this.selfId = HOST_ID
       this.epoch = 0
-      this.game.add(HOST_ID, start.name, start)
-      this.seats.set(start.token, { id: HOST_ID, name: start.name })
+      if (!start.seatless) this.game.add(HOST_ID, start.name, start)
+      this.seats.set(start.token, { id: HOST_ID, name: start.name, ...(start.seatless ? { seatless: true as const } : {}) })
     }
     this.game.claimHost(this.selfId)
     transport.listen({
@@ -98,7 +98,7 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
         if (message.type === 'host') return this.yieldTo(message, from)
         if (message.type === 'join') return this.join(from, message)
         const id = this.guests.get(from)
-        if (!id) return
+        if (!id || this.isSeatless(id)) return
         if (message.type === 'input') return this.game.setInput(id, message.input)
         if (message.type === 'action') this.actAs(id, message.action)
       },
@@ -146,11 +146,18 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
     return () => void this.voiceListeners.delete(listener)
   }
 
+  // Whether an id stands for a device without a place, which can watch but not play.
+  private isSeatless(id: string): boolean {
+    return [...this.seats.values()].some((seat) => seat.id === id && seat.seatless)
+  }
+
   sendInput(input: P['input']): void {
+    if (this.isSeatless(this.selfId)) return
     this.game.setInput(this.selfId, input)
   }
 
   act(action: P['action']): void {
+    if (this.isSeatless(this.selfId)) return
     this.actAs(this.selfId, action)
   }
 
@@ -201,7 +208,7 @@ export class HostSession<P extends Protocol, G extends HostGame<P>> implements S
     const { token, name } = arrival
     const seat = this.seats.get(token)
     if (seat?.id === this.selfId) return
-    if (seat && this.game.has(seat.id)) return this.reseat(peerId, seat.id)
+    if (seat && (seat.seatless || this.game.has(seat.id))) return this.reseat(peerId, seat.id)
     // A place lost for good still keeps its name, whatever the new device calls itself.
     const kept = seat?.name ?? String(name)
     const id = `player-${++this.joined}`

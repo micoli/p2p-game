@@ -1,6 +1,6 @@
 {
   "name": "@micoli/p2p-game",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Host-authoritative peer-to-peer game sessions over WebRTC, with host migration, saved game and adaptive send rate",
   "license": "MIT",
   "type": "module",
